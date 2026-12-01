@@ -1,127 +1,77 @@
-# GPU Specialization Capstone Project
+# GPU Image Processing with Custom CUDA Kernels
 
-## GPU-Accelerated Image Processing Using CUDA
+GPU Specialization Capstone Project (CUDA at Scale for the Enterprise)
 
-### Overview
+## Description
+This project processes a large batch of grayscale images on the GPU. Each image goes through two custom CUDA kernels, one thread per output pixel:
+1. **5x5 Gaussian blur** (binomial weights 1-4-6-4-1, normalized by 256) to reduce noise.
+2. **Sobel edge detection** on the blurred image, producing the gradient magnitude.
 
-This project demonstrates the use of NVIDIA CUDA for accelerating image processing operations through GPU parallel computing. It explores how image-processing tasks can be divided into smaller operations and executed simultaneously across multiple GPU threads.
+Both kernels use 16x16 thread blocks, replicate-style border handling, and are timed with CUDA events. The program reads every `.pgm` file in an input folder and writes `blur_*` and `edge_*` results to an output folder.
 
-The project aims to understand GPU architecture, CUDA programming, memory management, parallel execution, and performance optimization through practical image-processing applications.
+## Environment
+- Google Colab, Tesla T4 GPU (15 GB)
+- CUDA 13.0 (nvcc 13.0.88), driver 580.82.07
+- Python (OpenCV, NumPy) only for generating test images and converting results to PNG
 
-### Objectives
-
-- Understand GPU-based parallel computing using CUDA.
-- Implement image-processing operations using CUDA C++.
-- Explore CUDA kernels, threads, blocks, and grids.
-- Understand GPU memory allocation and data transfers.
-- Compare CPU and GPU execution performance.
-- Analyze the benefits of parallel processing.
-
-### Technologies Used
-
-- C++
-- NVIDIA CUDA Toolkit
-- OpenCV
-- GPU Parallel Computing
-- Visual Studio Code / Linux Terminal
-
-### Project Structure
-
-```text
-gpu-specialization-capstone/
-│
-├── README.md
-├── INSTALL
-├── Makefile
-├── run.sh
-│
-├── src/
-│   ├── main.cpp
-│   ├── image_processing.cu
-│   └── kernels.cu
-│
-├── dataset/
-│   ├── input/
-│   └── output/
-│
-├── results/
-│   └── performance.csv
-│
-└── screenshots/
+## Repository layout
+```
+src/main.cu                  CUDA program (blur + Sobel kernels, PGM I/O, timing)
+scripts/generate_images.py   creates synthetic test images
+Makefile                     build and run targets
+logs/                        build log, execution log, GPU info
+data/output/png/             sample result images
+proof_of_execution.zip       logs, sample images, and source
 ```
 
-### Implementation
-
-The project focuses on GPU-accelerated image processing through CUDA.
-
-The planned processing workflow includes:
-
-1. Load an input image.
-2. Transfer image data from CPU memory to GPU memory.
-3. Execute image-processing operations using CUDA kernels.
-4. Perform parallel pixel processing using CUDA threads.
-5. Transfer the processed image back to CPU memory.
-6. Save the output image.
-7. Measure and analyze execution performance.
-
-### CUDA Concepts
-
-The project explores:
-
-- CUDA kernel execution
-- Thread and block organization
-- Grid configuration
-- GPU memory allocation
-- Host-to-device and device-to-host transfers
-- Parallel image processing
-- Performance measurement
-
-### Build and Execution
-
-Make sure the NVIDIA CUDA Toolkit and required OpenCV development libraries are installed.
-
-Build the project:
-
+## Build and run
 ```bash
-make
+git clone https://github.com/AbdulKadher-S/CUDA-NPP-Image-Capstone.git
+cd CUDA-NPP-Image-Capstone
+mkdir -p data/input data/output logs
+
+# 1. generate test images: [count] [size] [output_dir]
+python3 scripts/generate_images.py 300 1024 data/input
+
+# 2. build
+make            # or: nvcc -O2 -o capstone src/main.cu
+
+# 3. run: ./capstone <input_dir> <output_dir>
+./capstone data/input data/output
+# or: make run
 ```
+Command-line arguments: `argv[1]` is the input directory (default `data/input`) and `argv[2]` is the output directory (default `data/output`). Input files must be binary PGM (P5) images.
 
-Run the application:
+## Results (Tesla T4, 300 images of 1024x1024)
+| Metric | Value |
+|---|---|
+| Images processed | 300 (1024x1024, 8-bit grayscale) |
+| Total GPU kernel time (blur + Sobel) | 51.850 ms |
+| Average per image | about 0.173 ms |
+| Typical per-image time | about 0.16 ms |
+| Kernel throughput | about 6 gigapixels per second |
 
-```bash
-./run.sh
-```
+Notes on the timings:
+- The first image is slower (0.275 ms) because of GPU warm-up.
+- One image took 2.121 ms, and a group of about 17 images near the end ran at about 0.23 ms, most likely from GPU clock/power-state changes on the shared Colab T4. These raise the average above the typical 0.16 ms.
+- Timings cover the two kernels only (CUDA events). Host-to-device copies, device-to-host copies, and file I/O are not included.
 
-*Update these commands if your actual project uses a different build or execution method.*
+An earlier smaller run (20 images of 512x512) took 1.149 ms in total, about 0.05 ms per image.
 
-### Expected Results
+Original, blurred and edge output for one image (left to right):
 
-The project is intended to demonstrate:
+![comparison](data/output/png/comparison.png)
 
-- Successful GPU-based image processing.
-- Parallel execution of image-processing operations.
-- Processed output images.
-- Performance comparison between CPU and GPU implementations.
+## Proof of execution
+- `logs/execution_log.txt`: program output with GPU name and per-image timings
+- `logs/gpu_info.txt`: `nvidia-smi` and `nvcc` versions
+- `logs/build_log.txt`: compile log
+- `data/output/png/`: sample input, blurred and edge images
+- `proof_of_execution.zip`: all of the above plus source
 
-Add actual execution screenshots and measured performance results after testing.
+The full set of 300 input and output PGM files is not committed because of size. They can be regenerated with the commands above.
 
-### Learning Outcomes
-
-Through this project, I aim to strengthen my practical understanding of:
-
-- GPU architecture and parallel programming.
-- CUDA C++ development.
-- GPU memory management.
-- CUDA kernel optimization.
-- Image-processing applications.
-- Performance analysis and benchmarking.
-
-### Conclusion
-
-This capstone project provides practical experience in GPU programming and parallel computing using NVIDIA CUDA. It demonstrates how GPU acceleration can be applied to image-processing tasks while improving understanding of CUDA programming concepts and performance optimization.
-
-### Author
-
-**Arlin Rej R**  
-B.E. Computer Science and Engineering  
-Saveetha Engineering College
+## Notes and lessons learned
+- NPP's `nppiFilterGaussBorder_8u_C1R` was not available in this CUDA 13.0 environment, so both filters were written as custom kernels. This also made the pipeline independent of NPP versions.
+- Setting up the GPU runtime (a CPU-only runtime has no `nvcc`) and checking toolkit versions took a good part of the work.
+- Possible improvements: shared-memory tiling to cut global memory reads, a separable Gaussian (two 1D passes), CUDA streams to overlap copies and compute, and a CPU (OpenCV) baseline for comparison.
