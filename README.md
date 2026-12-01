@@ -1,4 +1,3 @@
-# GPU-Accelerated-Image-Processing-Using-CUDA
 # GPU Specialization Capstone Project
 
 ## GPU-Accelerated Image Processing Using CUDA
